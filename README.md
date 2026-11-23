@@ -11,7 +11,7 @@ Same contract, vectors and handlers as `@central/bridge-adonis` and
 in the Central repository.
 
 ```bash
-npm install github:kellvembarbosa/central-bridge-web#v1.2.0
+npm install github:kellvembarbosa/central-bridge-web#v1.3.0
 ```
 
 (Source of truth: `packages/central-bridge-web` in the Central repository;
@@ -89,7 +89,7 @@ const response = await bridge(request)
 Handlers have the same names and signatures as `@central/bridge-adonis`:
 `paymentOwner`, `subscriptions`, `searchUsers`, `findUser`, `changePlan`,
 `sendPasswordReset`, `suspend` + `unsuspend`, `metrics`, `invoiceRequest` +
-`receiveInvoice`, `paymentEvent` (checkout, below). Throw `UserNotFoundError` / `BridgeError` for contract
+`receiveInvoice`, `paymentEvent` + `paymentNotice` (checkout, below). Throw `UserNotFoundError` / `BridgeError` for contract
 errors.
 
 ### Client IP resolvers
@@ -190,7 +190,11 @@ paymentEvent: async (event) => {
   switch (event.type) {
     case 'payment.paid':
     case 'subscription.renewed': // access to plan.slug until accessUntil (null = forever)
-      return setAccess(event.payment.productUserRef, event.payment.plan.slug, event.payment.accessUntil)
+      return setAccess(
+        event.payment.productUserRef,
+        event.payment.plan.slug,
+        event.payment.accessUntil
+      )
     case 'payment.refunded': // full refund or chargeback
       return revoke(event.payment.productUserRef, event.payment.id)
     case 'subscription.ended': // the gateway will not charge again; access runs until accessUntil
@@ -211,6 +215,33 @@ Handle it **idempotently by `event.id`** and grant at most once per
 `payment.id`: the same notification may arrive more than once, and the
 product may also see `status: 'paid'` from `getPayment` first. Throwing
 makes the Central retry later. Writes need the shared `idempotencyStore`.
+
+### Pix message and payment recovery (`paymentNotice`, since 1.3.0)
+
+The Central can ask the product to message the buyer: the Pix right after
+the charge is created (`payment.created`, step 0) and recovery reminders
+while it is still unpaid (`payment.reminder`, step 1..n), plus the receipt once paid (`payment.confirmed`). This is used when the product picks the **Bridge** channel; with the **e-mail** channel the Central sends the e-mail itself. Subject and text
+come **already rendered** from the templates set in the Central (Produto →
+Checkout → "Pix e recuperação de cobrança", placeholders like
+`{{first_name}}`, `{{pix_code}}`, `{{payment_url}}`), so each product keeps
+its own voice. You only deliver it, through your own channel:
+
+```ts
+paymentNotice: async (notice) => {
+  await sendEmail({
+    to: notice.payment.customer.email,
+    subject: notice.message.subject,
+    text: notice.message.text,
+    // optional: QR image and button from the payment itself
+    qrCodeUrl: notice.payment.pix?.qrCodeImageUrl,
+    buttonUrl: notice.payment.checkoutUrl,
+  })
+}
+```
+
+The Central only sends while the charge is pending and is the buyer's newest
+one; never grant or revoke access here. Idempotent by `notice.id`; throwing
+makes the Central retry a few times (messages are useless late).
 
 ## Development
 

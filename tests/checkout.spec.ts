@@ -3,13 +3,23 @@ import assert from 'node:assert/strict'
 import { CentralClient } from '../src/client.ts'
 import {
   parsePaymentEvent,
+  parsePaymentNotice,
   parsePaymentRecord,
   parsePlan,
   type PaymentEvent,
+  type PaymentNotice,
 } from '../src/checkout.ts'
 import { ValidationFailedError } from '../src/errors.ts'
 import { verifySignature } from '../src/signature.ts'
-import { ACTOR, NOW, TOKEN, makeBridge, readVectors, signedRequest, writeRequest } from './helpers.ts'
+import {
+  ACTOR,
+  NOW,
+  TOKEN,
+  makeBridge,
+  readVectors,
+  signedRequest,
+  writeRequest,
+} from './helpers.ts'
 
 const vectors = readVectors<{
   plan_wire: unknown
@@ -23,6 +33,11 @@ const vectors = readVectors<{
   prepaid_wire: Record<string, unknown>
   prepaid_parsed: unknown
   invalid_events: { why: string; wire: Record<string, unknown> }[]
+  notice_wire: Record<string, unknown>
+  notice_parsed: unknown
+  reminder_wire: Record<string, unknown>
+  reminder_parsed: unknown
+  invalid_notices: { why: string; wire: Record<string, unknown> }[]
 }>('payment_event.json')
 
 describe('checkout vectors (bridge-test-vectors/payment_event.json)', () => {
@@ -92,6 +107,66 @@ describe('POST payment-events (Central → product)', () => {
   })
 })
 
+describe('POST payment-notices (Central → product, §10.7)', () => {
+  it('notice vectors parse to the camelCase shapes', () => {
+    assert.deepEqual(parsePaymentNotice(vectors.notice_wire), vectors.notice_parsed)
+    assert.deepEqual(parsePaymentNotice(vectors.reminder_wire), vectors.reminder_parsed)
+  })
+
+  for (const bad of vectors.invalid_notices) {
+    it(`rejects notice: ${bad.why}`, () => {
+      assert.throws(() => parsePaymentNotice(bad.wire), ValidationFailedError)
+    })
+  }
+
+  it('delivers the parsed notice with the actor; announces payment_notices', async () => {
+    const received: { notice: PaymentNotice; actor: string }[] = []
+    const bridge = makeBridge({
+      handlers: {
+        paymentNotice: (notice, actor) => {
+          received.push({ notice, actor })
+        },
+      },
+    })
+    const res = await bridge.call(
+      await writeRequest('/central-api/v1/payment-notices', vectors.notice_wire, 'ntc-key')
+    )
+    assert.equal(res!.status, 200)
+    assert.deepEqual(res!.body, { ok: true })
+    assert.deepEqual(received, [{ notice: vectors.notice_parsed, actor: ACTOR }])
+
+    const again = await bridge.call(
+      await writeRequest('/central-api/v1/payment-notices', vectors.notice_wire, 'ntc-key')
+    )
+    assert.equal(again!.headers.get('x-idempotency-replayed'), 'true')
+    assert.equal(received.length, 1)
+
+    const health = await bridge.call(await signedRequest('GET', '/central-api/v1/health'))
+    assert.ok(health!.body.capabilities.includes('payment_notices'))
+    assert.ok(!health!.body.capabilities.includes('payment_events'))
+  })
+
+  it('422 on an invalid notice, 501 without the handler', async () => {
+    const bridge = makeBridge({ handlers: { paymentNotice: () => {} } })
+    const bad = await bridge.call(
+      await writeRequest(
+        '/central-api/v1/payment-notices',
+        vectors.invalid_notices[0].wire,
+        'n-bad'
+      )
+    )
+    assert.equal(bad!.status, 422)
+    assert.equal(bad!.body.error.code, 'validation_failed')
+
+    const none = makeBridge()
+    const res = await none.call(
+      await writeRequest('/central-api/v1/payment-notices', vectors.notice_wire, 'n-none')
+    )
+    assert.equal(res!.status, 501)
+    assert.equal(res!.body.error.code, 'capability_unsupported')
+  })
+})
+
 describe('CentralClient checkout (product → Central)', () => {
   function fakeCentral(respond: (request: Request) => Response) {
     const seen: Request[] = []
@@ -113,7 +188,10 @@ describe('CentralClient checkout (product → Central)', () => {
     const { client, seen } = fakeCentral((request) => {
       const path = new URL(request.url).pathname
       if (path === '/api/v1/plans') return Response.json({ data: [vectors.plan_wire] })
-      return Response.json({ data: vectors.payment_wire }, { status: request.method === 'POST' ? 201 : 200 })
+      return Response.json(
+        { data: vectors.payment_wire },
+        { status: request.method === 'POST' ? 201 : 200 }
+      )
     })
 
     assert.deepEqual(await client.listPlans(), [vectors.plan_parsed])

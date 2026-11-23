@@ -27,7 +27,7 @@ import {
   userSummaryToWire,
 } from './serializers.ts'
 import { DEFAULT_MAX_SKEW_SECONDS, verifySignature } from './signature.ts'
-import { parsePaymentEvent } from './checkout.ts'
+import { parsePaymentEvent, parsePaymentNotice } from './checkout.ts'
 import { parseJsonObject } from './serializers.ts'
 import {
   SUBSCRIPTION_STATUSES,
@@ -112,6 +112,7 @@ type RouteName =
   | 'unsuspend'
   | 'receiveInvoice'
   | 'paymentEvent'
+  | 'paymentNotice'
 
 interface RouteDefinition {
   name: RouteName
@@ -135,6 +136,7 @@ const ROUTES: readonly RouteDefinition[] = (
     ['unsuspend', 'POST', 'users/:ref/unsuspend'],
     ['receiveInvoice', 'POST', 'invoices'],
     ['paymentEvent', 'POST', 'payment-events'],
+    ['paymentNotice', 'POST', 'payment-notices'],
   ] as const
 ).map(([name, method, pattern]) => ({ name, method, segments: pattern.split('/') }))
 
@@ -303,6 +305,7 @@ export function createCentralBridge(options: CentralBridgeOptions): CentralBridg
     if (h.metrics) list.push('metrics')
     if (h.invoiceRequest && h.receiveInvoice) list.push('invoices')
     if (h.paymentEvent) list.push('payment_events')
+    if (h.paymentNotice) list.push('payment_notices')
     return list
   }
 
@@ -411,6 +414,12 @@ export function createCentralBridge(options: CentralBridgeOptions): CentralBridg
       case 'paymentEvent': {
         if (!h.paymentEvent) throw new BridgeError('capability_unsupported')
         await h.paymentEvent(parsePaymentEvent(parseJsonObject(call.rawBody)), actor)
+        return { ok: true }
+      }
+
+      case 'paymentNotice': {
+        if (!h.paymentNotice) throw new BridgeError('capability_unsupported')
+        await h.paymentNotice(parsePaymentNotice(parseJsonObject(call.rawBody)), actor)
         return { ok: true }
       }
     }
