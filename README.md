@@ -11,7 +11,7 @@ Same contract, vectors and handlers as `@central/bridge-adonis` and
 in the Central repository.
 
 ```bash
-npm install github:kellvembarbosa/central-bridge-web#v1.3.0
+npm install github:kellvembarbosa/central-bridge-web#v1.4.0
 ```
 
 (Source of truth: `packages/central-bridge-web` in the Central repository;
@@ -165,11 +165,13 @@ const plans = await central.listPlans()
 //    intervalCount, recurring, amountCents, originalAmountCents, currency, badge,
 //    features, sortOrder }]
 
-// 2. Checkout: the Central creates the charge (Pix on Woovi, card/boleto on Asaas…).
+// 2. Checkout: the Central creates the charge (Pix on Woovi, Pix/card on Appmax, card/boleto on Asaas…).
 const payment = await central.createPayment(
   {
     plan: 'vitalicio',
-    customer: { name, email, document }, // document optional (some gateways need it)
+    // document optional (some gateways need it); phone + ip optional (since 1.4.0):
+    // Appmax shows Pix inline only with both, otherwise it answers a hosted checkoutUrl.
+    customer: { name, email, document, phone, ip },
     productUserRef: String(user.id),
     method: 'pix', // or 'card' | 'boleto' | null (gateway default / hosted page)
     tracking: { utm_source },
