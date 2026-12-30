@@ -7,6 +7,7 @@ import {
   type Plan,
   type PaymentRecord,
 } from './checkout.ts'
+import { emailToWire, parseSentEmail, type SendEmailInput, type SentEmail } from './emails.ts'
 import {
   parseShortLink,
   parseShortLinkDetail,
@@ -19,8 +20,8 @@ import {
 } from './short_links.ts'
 
 /**
- * Client for the Central API — invoicing (§9), checkout (§10) and short links (§11): product →
- * Central, signed with
+ * Client for the Central API — invoicing (§9), checkout (§10), short links (§11) and
+ * e-mails (§12): product → Central, signed with
  * the same token and scheme as the Bridge plus `X-Central-Product`.
  * Web standards only (fetch, crypto.subtle): runs on Workers, Vercel and Node.
  */
@@ -214,6 +215,19 @@ export class CentralClient {
   /** DELETE /api/v1/short-links/{id} — the link stops working at once and its clicks are lost. */
   async deleteShortLink(id: string): Promise<void> {
     await this.#request('DELETE', `/api/v1/short-links/${encodeURIComponent(id)}`, 'json')
+  }
+
+  /**
+   * POST /api/v1/emails — the Central sends it with the product's name (§12).
+   * It did not leave → `email_failed` (502): try again with the same key, which
+   * never sends the same e-mail twice.
+   */
+  async sendEmail(input: SendEmailInput, idempotencyKey: string): Promise<SentEmail> {
+    const body = await this.#request('POST', '/api/v1/emails', 'json', {
+      idempotencyKey,
+      body: emailToWire(input),
+    })
+    return parseSentEmail(body?.data)
   }
 
   async #request(

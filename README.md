@@ -11,7 +11,7 @@ Same contract, vectors and handlers as `@central/bridge-adonis` and
 in the Central repository.
 
 ```bash
-npm install github:kellvembarbosa/central-bridge-web#v1.5.0
+npm install github:kellvembarbosa/central-bridge-web#v1.6.0
 ```
 
 (Source of truth: `packages/central-bridge-web` in the Central repository;
@@ -178,6 +178,28 @@ await central.deleteShortLink(link.id)
 
 An ending already in use → `CentralApiError` with `code: 'address_taken'`. A
 product only reaches its own links.
+
+## E-mails (contract §12, since 1.6.0)
+
+The Central sends the e-mail with the product's name. Call it from the server,
+in a queue when there is one.
+
+```ts
+await central.sendEmail(
+  {
+    to: user.email,
+    subject: 'Seu relatório está pronto',
+    html,
+    text,
+    replyTo: 'ola@seusite.com', // optional
+    attachments: [{ filename: 'relatorio.pdf', content: pdf }], // optional: Uint8Array; 3 PDFs, 10 MB
+  },
+  `relatorio:${order.id}` // X-Idempotency-Key
+)
+```
+
+It did not leave → `CentralApiError` with `code: 'email_failed'`: try again with
+the same key.
 
 ## Checkout by the Central (contract §10)
 
