@@ -11,7 +11,7 @@ Same contract, vectors and handlers as `@central/bridge-adonis` and
 in the Central repository.
 
 ```bash
-npm install github:kellvembarbosa/central-bridge-web#v1.4.0
+npm install github:kellvembarbosa/central-bridge-web#v1.5.0
 ```
 
 (Source of truth: `packages/central-bridge-web` in the Central repository;
@@ -150,6 +150,34 @@ const pdf = await central.invoicePdf(id) // Uint8Array
 ```
 
 Errors are `CentralApiError` (`code`, `status`; status 0 for transport errors).
+
+## Short links (contract §11, since 1.5.0)
+
+Links on the company domain, with a destination for each device. Always call
+this from the server, never from the app or the page.
+
+```ts
+const link = await central.createShortLink(
+  {
+    target: 'https://seusite.com/app',
+    androidTarget: 'https://play.google.com/store/apps/details?id=com.seu.app', // optional
+    iosTarget: 'https://apps.apple.com/br/app/seu-app/id123456789', // optional
+    address: 'convite-da-ana', // optional: the ending of the link
+    productUserRef: user.id, // optional: filters the list
+    // domain, description, password, expiresAt
+  },
+  `convite:${user.id}` // X-Idempotency-Key
+)
+// link.link, link.id, link.clicks
+
+const { links, total, lastPage } = await central.listShortLinks({ page: 1, productUserRef: user.id })
+const { periods } = await central.getShortLink(link.id) // periods.week.clicks, .systems, .countries…
+await central.updateShortLink(link.id, { iosTarget: null }) // null clears; omitted stays as it is
+await central.deleteShortLink(link.id)
+```
+
+An ending already in use → `CentralApiError` with `code: 'address_taken'`. A
+product only reaches its own links.
 
 ## Checkout by the Central (contract §10)
 
