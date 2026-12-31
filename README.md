@@ -11,7 +11,7 @@ Same contract, vectors and handlers as `@central/bridge-adonis` and
 in the Central repository.
 
 ```bash
-npm install github:kellvembarbosa/central-bridge-web#v1.6.0
+npm install github:kellvembarbosa/central-bridge-web#v1.7.0
 ```
 
 (Source of truth: `packages/central-bridge-web` in the Central repository;
@@ -213,7 +213,7 @@ notifications.
 const plans = await central.listPlans()
 // [{ slug, name, description, interval: 'day'|'week'|'month'|'year'|'lifetime',
 //    intervalCount, recurring, amountCents, originalAmountCents, currency, badge,
-//    features, sortOrder }]
+//    features, sortOrder, group: { slug, name } | null }]
 
 // 2. Checkout: the Central creates the charge (Pix on Woovi, Pix/card on Appmax, card/boleto on Asaas…).
 const payment = await central.createPayment(
